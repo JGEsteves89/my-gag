@@ -750,7 +750,7 @@ input:focus-visible {
 .infoPill {
 	position: absolute;
 	left: 14px;
-	bottom: calc(100px + env(safe-area-inset-bottom));
+	bottom: calc(150px + env(safe-area-inset-bottom));
 	min-height: 32px;
 	padding: 0 12px;
 	border: 1px solid rgba(255, 255, 255, 0.25);
