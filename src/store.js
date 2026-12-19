@@ -19,7 +19,7 @@ function load() {
 	s.saved = s.saved || {}; // id -> { ts, post }
 	s.rules = { posters: [], tags: [], title: [], comments: [], ...(s.rules || {}) };
 	s.daily = s.daily && s.daily.date === today() ? s.daily : { date: today(), count: 0 };
-	s.muted = !!s.muted;
+	delete s.muted;
 	// The old version kept a list of seen ids under "seen".
 	try {
 		const old = JSON.parse(localStorage.getItem('seen'));

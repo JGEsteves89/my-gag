@@ -6,7 +6,7 @@ import Comments from './Comments';
 import { BlockSheet, LibrarySheet } from './Sheets';
 import './App.css';
 
-function Media({ post, muted, setMuted }) {
+function Media({ post }) {
 	const ref = useRef(null);
 	const [paused, setPaused] = useState(false);
 	const v = videoOf(post);
@@ -14,28 +14,19 @@ function Media({ post, muted, setMuted }) {
 	useEffect(() => {
 		const el = ref.current;
 		if (!el) return;
-		el.muted = muted;
+		el.muted = false;
+		setPaused(false);
 		const p = el.play();
-		if (p && p.catch) {
-			p.catch(() => {
-				// The phone blocks sound before the first tap: start muted.
-				el.muted = true;
-				setMuted(true);
-				el.play().catch(() => setPaused(true));
-			});
-		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		// If the phone blocks playing with sound, wait for the first tap (it starts with sound).
+		if (p && p.catch) p.catch(() => setPaused(true));
 	}, [post.id]);
-
-	useEffect(() => {
-		if (ref.current) ref.current.muted = muted;
-	}, [muted]);
 
 	if (v) {
 		const toggle = () => {
 			const el = ref.current;
+			el.muted = false;
 			if (el.paused) {
-				el.play();
+				el.play().catch(() => setPaused(true));
 				setPaused(false);
 			} else {
 				el.pause();
@@ -46,15 +37,6 @@ function Media({ post, muted, setMuted }) {
 			<div className="media" onClick={toggle}>
 				<video ref={ref} src={v.url} poster={thumbOf(post)} playsInline loop preload="auto" />
 				{paused && <span className="bigPlay" aria-hidden="true">▶</span>}
-				<button
-					className="iconBtn muteBtn"
-					onClick={(e) => {
-						e.stopPropagation();
-						setMuted(!muted);
-					}}
-					aria-label={muted ? 'Sound on' : 'Sound off'}>
-					{muted ? '🔇' : '🔊'}
-				</button>
 			</div>
 		);
 	}
@@ -252,7 +234,6 @@ export default function App() {
 	});
 
 	const commentsOpen = panel === 'comments' && post && !hidden && !overLimit;
-	const setMuted = (m) => update((s) => (s.muted = m));
 
 	return (
 		<div className={'app' + (commentsOpen ? ' split' : '')}>
@@ -301,7 +282,7 @@ export default function App() {
 				)}
 				{post && !hidden && !overLimit && (
 					<div key={post.id} className={'slide ' + dir}>
-						<Media post={post} muted={store.muted} setMuted={setMuted} />
+						<Media post={post} />
 						{!commentsOpen && (
 							<div className="overlay">
 								<div className="meta">

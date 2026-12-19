@@ -253,13 +253,6 @@ input:focus-visible {
 	opacity: 0.8;
 	pointer-events: none;
 }
-.muteBtn {
-	position: absolute;
-	left: 8px;
-	top: calc(var(--top) + 8px);
-	background: rgba(0, 0, 0, 0.45);
-	font-size: 18px;
-}
 
 /* Info over the post (bottom) and buttons (right) */
 .overlay {
@@ -369,12 +362,13 @@ input:focus-visible {
 	top: 50%;
 	transform: translateY(-50%);
 	z-index: 5;
-	width: 44px;
+	width: 26px;
 	height: 64px;
+	padding: 0;
 	border: 0;
-	border-radius: 12px;
+	border-radius: 8px;
 	background: rgba(0, 0, 0, 0.3);
-	font-size: 34px;
+	font-size: 26px;
 	line-height: 1;
 	color: rgba(255, 255, 255, 0.85);
 }
@@ -383,14 +377,10 @@ input:focus-visible {
 }
 .navBtn.next {
 	right: 4px;
-	top: 38%;
 }
 .navBtn:disabled {
 	opacity: 0;
 	pointer-events: none;
-}
-.app.split .navBtn.next {
-	top: 55%;
 }
 
 /* Empty, loading, blocked, limit */
