@@ -1,83 +1,379 @@
-import { useState, useEffect } from 'react';
-import { CssBaseline, AppBar, Typography, Button, Skeleton, Box } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSwipeable } from 'react-swipeable';
-import Post from './Post.js';
-import fetchFilterData from './dataFilter.js';
-import { useSeenPosts } from './postsSeen.js';
+import { fetchPosts, videoOf, downloadUrl, thumbOf, posterOf } from './api';
+import { useStore, blockReason, slim, when, ago, short, DAILY_LIMIT } from './store';
+import Comments from './Comments';
+import { BlockSheet, LibrarySheet } from './Sheets';
 import './App.css';
 
-function App() {
-	const [data, setData] = useState(null);
-	const [currentPost, setCurrentPost] = useState(0);
-	const [seenPosts, addPostSeen, clearPostsSeen] = useSeenPosts();
-	const swipeable = useSwipeable({
-		delta: 50, // min distance(px) before a swipe starts. *See Notes*
-		swipeDuration: 500,
-		trackTouch: true, // track touch input
-		trackMouse: false, // track mouse input
-		onSwipedLeft: getNextPost,
-		onSwipedRight: getPreviousPost,
-	});
+function Media({ post, muted, setMuted }) {
+	const ref = useRef(null);
+	const [paused, setPaused] = useState(false);
+	const v = videoOf(post);
 
 	useEffect(() => {
-		console.log('Scrolling up...');
-		window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-	}, [currentPost]);
+		const el = ref.current;
+		if (!el) return;
+		el.muted = muted;
+		const p = el.play();
+		if (p && p.catch) {
+			p.catch(() => {
+				// The phone blocks sound before the first tap: start muted.
+				el.muted = true;
+				setMuted(true);
+				el.play().catch(() => setPaused(true));
+			});
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [post.id]);
 
 	useEffect(() => {
-		fetchFilterData(data, currentPost, seenPosts).then((res) => {
-			if (res.needsRefresh) {
-				setData(res.data);
+		if (ref.current) ref.current.muted = muted;
+	}, [muted]);
+
+	if (v) {
+		const toggle = () => {
+			const el = ref.current;
+			if (el.paused) {
+				el.play();
+				setPaused(false);
+			} else {
+				el.pause();
+				setPaused(true);
 			}
-		});
-	});
-
-	function getNextPost() {
-		if (currentPost < data.posts.length - 1) {
-			setCurrentPost(currentPost + 1);
-		}
+		};
+		return (
+			<div className="media" onClick={toggle}>
+				<video ref={ref} src={v.url} poster={thumbOf(post)} playsInline loop preload="auto" />
+				{paused && <span className="bigPlay" aria-hidden="true">▶</span>}
+				<button
+					className="iconBtn muteBtn"
+					onClick={(e) => {
+						e.stopPropagation();
+						setMuted(!muted);
+					}}
+					aria-label={muted ? 'Sound on' : 'Sound off'}>
+					{muted ? '🔇' : '🔊'}
+				</button>
+			</div>
+		);
 	}
-
-	function getPreviousPost() {
-		if (currentPost !== 0) {
-			setCurrentPost(currentPost - 1);
-		}
-	}
-
-	if (data && data.posts) {
-		addPostSeen(data.posts[currentPost].id);
-	}
-
+	const img = post.images.image700 || post.images.image460 || {};
+	const tall = img.height / img.width > 1.6;
 	return (
-		<div className="App" {...swipeable}>
-			<CssBaseline />
-			<AppBar position="sticky">
-				<Box
-					sx={{
-						display: 'flex',
-						justifyContent: 'space-between',
-						alignItems: 'center',
-					}}>
-					<Button variant="contained" sx={{ flexGrow: 2, margin: '0.2rem' }} onClick={getPreviousPost}>
-						👈
-					</Button>
-					<Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-						MyGag.4
-					</Typography>
-					<Button variant="contained" sx={{ flexGrow: 2, margin: '0.2rem' }} onClick={getNextPost}>
-						👉
-					</Button>
-				</Box>
-			</AppBar>
-			<Box className="singlePostView">
-				{data && currentPost !== -1 && <Post post={data.posts[currentPost]} />}
-				{!data && <Skeleton variant="rectangular" className="postContainer" />}
-			</Box>
-			<Button size="small" onClick={() => clearPostsSeen}>
-				ClearCookies
-			</Button>
+		<div className={'media' + (tall ? ' tall' : '')}>
+			<img src={img.webpUrl || img.url} alt={post.title} />
 		</div>
 	);
 }
 
-export default App;
+function Timeline({ posts, index, status, onPick }) {
+	const strip = useRef(null);
+	useEffect(() => {
+		const el = strip.current && strip.current.querySelector('.thumb.current');
+		if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+	}, [index, posts.length]);
+	return (
+		<nav className="timeline" ref={strip} aria-label="Posts timeline">
+			{posts.map((p, i) => {
+				const s = status(p);
+				const cls = ['thumb', i === index && 'current', s.seen && 'seen', s.blocked && 'blocked'].filter(Boolean).join(' ');
+				return (
+					<button key={p.id} className={cls} onClick={() => onPick(i)} aria-label={`Post ${i + 1}: ${p.title}${s.blocked ? ' (blocked)' : s.seen ? ' (seen)' : ''}`}>
+						<img src={thumbOf(p)} alt="" loading="lazy" />
+						{s.blocked && <span className="badge block">⛔</span>}
+						{!s.blocked && s.liked && <span className="badge like">♥</span>}
+						{!s.blocked && !s.liked && s.saved && <span className="badge save">🔖</span>}
+					</button>
+				);
+			})}
+		</nav>
+	);
+}
+
+export default function App() {
+	const [store, update] = useStore();
+	const [posts, setPosts] = useState([]);
+	const [index, setIndex] = useState(-1);
+	const [cursor, setCursor] = useState('');
+	const [loading, setLoading] = useState(false);
+	const [error, setError] = useState(null);
+	const [wantNext, setWantNext] = useState(false);
+	const [dir, setDir] = useState('next');
+	const [panel, setPanel] = useState(null); // 'comments' | 'block' | 'library'
+	const [info, setInfo] = useState(null);
+	const [showAnyway, setShowAnyway] = useState({});
+	const emptyPages = useRef(0);
+
+	const post = posts[index];
+	const reason = (p) => blockReason(p, store.rules);
+	const status = (p) => ({
+		seen: p.id in store.seen,
+		liked: !!store.liked[p.id],
+		saved: !!store.saved[p.id],
+		blocked: !!reason(p),
+	});
+	const fresh = (p) => !(p.id in store.seen) && !reason(p);
+
+	const loadMore = useCallback(async () => {
+		if (loading || cursor === null) return;
+		setLoading(true);
+		setError(null);
+		try {
+			const data = await fetchPosts(cursor);
+			setPosts((old) => {
+				const ids = new Set(old.map((p) => p.id));
+				return [...old, ...data.posts.filter((p) => !ids.has(p.id))];
+			});
+			setCursor(data.nextCursor || null);
+		} catch (e) {
+			setError('Could not load posts. Check the internet and try again.');
+		}
+		setLoading(false);
+	}, [loading, cursor]);
+
+	// Keep a few new posts ready ahead of the current one.
+	const ahead = posts.slice(index + 1).filter(fresh).length;
+	useEffect(() => {
+		if (ahead >= 4 || loading || error || cursor === null) return;
+		if (emptyPages.current > 15) return; // stop if many pages in a row had nothing new
+		loadMore();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ahead, loading, error, cursor]);
+
+	const goTo = useCallback((i, d) => {
+		setDir(d || 'next');
+		setIndex(i);
+		setPanel((p) => (p === 'comments' ? p : null));
+	}, []);
+
+	const goNext = useCallback(() => {
+		const j = posts.findIndex((p, i) => i > index && fresh(p));
+		if (j >= 0) {
+			emptyPages.current = 0;
+			goTo(j, 'next');
+			setWantNext(false);
+		} else {
+			emptyPages.current += 1;
+			setWantNext(true);
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [posts, index, store.seen, store.rules, goTo]);
+
+	// First load, or "next" pressed before new posts arrived.
+	useEffect(() => {
+		if ((index === -1 || wantNext) && posts.length) {
+			const j = posts.findIndex((p, i) => i > index && fresh(p));
+			if (j >= 0) {
+				goTo(j, 'next');
+				setWantNext(false);
+			} else if (index === -1 && cursor === null) {
+				goTo(posts.length - 1, 'next');
+			}
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [posts, wantNext]);
+
+	const goPrev = useCallback(() => {
+		for (let i = index - 1; i >= 0; i--) {
+			if (!reason(posts[i])) return goTo(i, 'prev');
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [posts, index, store.rules, goTo]);
+
+	const blocked = post ? reason(post) : null;
+	const hidden = blocked && !showAnyway[post.id];
+	const overLimit = post && !(post.id in store.seen) && !blocked && store.daily.count >= DAILY_LIMIT;
+
+	// Mark as seen (and count for today) once it is really shown.
+	useEffect(() => {
+		if (!post || hidden || overLimit || post.id in store.seen) return;
+		update((s) => {
+			if (post.id in s.seen) return;
+			s.seen[post.id] = Date.now();
+			if (!blockReason(post, s.rules)) s.daily.count += 1;
+		});
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [post && post.id, hidden, overLimit]);
+
+	function pick(i) {
+		const p = posts[i];
+		const s = status(p);
+		const parts = [];
+		const r = reason(p);
+		if (r) parts.push('⛔ Blocked: ' + r);
+		if (s.seen) parts.push('👁 Seen ' + when(store.seen[p.id]));
+		if (s.liked) parts.push('♥ Liked ' + when(store.liked[p.id].ts));
+		if (s.saved) parts.push('🔖 Saved ' + when(store.saved[p.id].ts));
+		if (!parts.length) parts.push('New post');
+		setInfo({ id: p.id, text: parts.join(' · ') });
+		goTo(i, i < index ? 'prev' : 'next');
+	}
+	useEffect(() => {
+		if (!info) return;
+		const t = setTimeout(() => setInfo(null), 5000);
+		return () => clearTimeout(t);
+	}, [info]);
+
+	function toggle(kind) {
+		update((s) => {
+			if (s[kind][post.id]) delete s[kind][post.id];
+			else s[kind][post.id] = { ts: Date.now(), post: slim(post) };
+		});
+	}
+
+	function openFromLibrary(p) {
+		setPanel(null);
+		const i = posts.findIndex((x) => x.id === p.id);
+		if (i >= 0) return pick(i);
+		const copy = { ...p, comments: p.comments || { comments: [], next: null } };
+		setPosts((old) => [...old.slice(0, index + 1), copy, ...old.slice(index + 1)]);
+		setShowAnyway((m) => ({ ...m, [p.id]: true }));
+		goTo(index + 1, 'next');
+	}
+
+	useEffect(() => {
+		const onKey = (e) => {
+			if (e.target.tagName === 'INPUT') return;
+			if (e.key === 'ArrowRight') goNext();
+			if (e.key === 'ArrowLeft') goPrev();
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	}, [goNext, goPrev]);
+
+	const swipe = useSwipeable({
+		delta: 40,
+		preventScrollOnSwipe: false,
+		onSwipedLeft: goNext,
+		onSwipedRight: goPrev,
+		onSwipedUp: () => post && !hidden && setPanel('comments'),
+		onSwipedDown: () => panel === 'comments' && setPanel(null),
+	});
+
+	const commentsOpen = panel === 'comments' && post && !hidden && !overLimit;
+	const setMuted = (m) => update((s) => (s.muted = m));
+
+	return (
+		<div className={'app' + (commentsOpen ? ' split' : '')}>
+			<header className="top">
+				<Timeline posts={posts} index={index} status={status} onPick={pick} />
+				<div className="topRight">
+					<span className={'counter' + (store.daily.count >= DAILY_LIMIT ? ' full' : '')} title="New posts today">
+						{store.daily.count}/{DAILY_LIMIT}
+					</span>
+					<button className="iconBtn" onClick={() => setPanel('library')} aria-label="Saved and liked posts">
+						🔖
+					</button>
+				</div>
+				{info && info.id === (post && post.id) && <div className="info" role="status">{info.text}</div>}
+			</header>
+
+			<main className="stage" {...swipe}>
+				{!post && !error && <div className="center"><span className="spinner" aria-label="Loading" /></div>}
+				{!post && error && (
+					<div className="center">
+						<p>{error}</p>
+						<button className="pill" onClick={loadMore}>Try again</button>
+					</div>
+				)}
+				{post && overLimit && (
+					<div className="center limit">
+						<div className="big">🌙</div>
+						<h2>That's {DAILY_LIMIT} posts for today</h2>
+						<p>Come back tomorrow. You can still open posts you already saw.</p>
+						<button className="pill" onClick={() => setPanel('library')}>My saved posts</button>
+					</div>
+				)}
+				{post && hidden && !overLimit && (
+					<div className="center blockedView">
+						<img className="blur" src={thumbOf(post)} alt="" />
+						<div className="blockedText">
+							<div className="big">⛔</div>
+							<h2>Blocked</h2>
+							<p>Reason: {blocked}</p>
+							<div className="row">
+								<button className="pill" onClick={() => setShowAnyway((m) => ({ ...m, [post.id]: true }))}>Show anyway</button>
+								<button className="pill primary" onClick={goNext}>Next ›</button>
+							</div>
+						</div>
+					</div>
+				)}
+				{post && !hidden && !overLimit && (
+					<div key={post.id} className={'slide ' + dir}>
+						<Media post={post} muted={store.muted} setMuted={setMuted} />
+						{!commentsOpen && (
+							<div className="overlay">
+								<div className="meta">
+									<div className="who">
+										@{posterOf(post) || '9gag'} · {ago(post.creationTs)}
+										{blocked && <span className="tagBlocked"> · blocked: {blocked}</span>}
+									</div>
+									<h1 className="title">{post.title}</h1>
+									<div className="tags">
+										{(post.tags || []).slice(0, 4).map((t) => (
+											<span key={t.key}>#{t.key}</span>
+										))}
+									</div>
+									<div className="stats">▲ {short(post.upVoteCount)} points</div>
+								</div>
+								<div className="rail">
+									<button className={'act' + (store.liked[post.id] ? ' on like' : '')} onClick={() => toggle('liked')} aria-pressed={!!store.liked[post.id]}>
+										<span>♥&#xFE0E;</span>
+										<small>Like</small>
+									</button>
+									<button className={'act' + (store.saved[post.id] ? ' on save' : '')} onClick={() => toggle('saved')} aria-pressed={!!store.saved[post.id]}>
+										<span>🔖</span>
+										<small>Save</small>
+									</button>
+									<button className="act" onClick={() => setPanel('comments')}>
+										<span>💬</span>
+										<small>{short(post.commentsCount)}</small>
+									</button>
+									{downloadUrl(post) && (
+										<a className="act" href={downloadUrl(post)} download={'mygag-' + post.id + '.mp4'}>
+											<span>⬇</span>
+											<small>Save MP4</small>
+										</a>
+									)}
+									<button className="act" onClick={() => setPanel('block')}>
+										<span>⛔</span>
+										<small>Block</small>
+									</button>
+								</div>
+							</div>
+						)}
+						{!commentsOpen && (
+							<button className="swipeHint" onClick={() => setPanel('comments')}>
+								︿ Swipe up for comments
+							</button>
+						)}
+					</div>
+				)}
+				{post && (
+					<>
+						<button className="navBtn prev" onClick={goPrev} aria-label="Previous post" disabled={index <= 0}>‹</button>
+						<button className="navBtn next" onClick={goNext} aria-label="Next post">›</button>
+					</>
+				)}
+				{wantNext && loading && <div className="toast">Loading more…</div>}
+			</main>
+
+			{commentsOpen && <Comments key={post.id} post={post} onClose={() => setPanel(null)} />}
+
+			{panel === 'block' && (
+				<BlockSheet
+					post={post}
+					rules={store.rules}
+					setRules={(kind, list) => update((s) => (s.rules[kind] = list))}
+					onBlocked={() => {
+						setPanel(null);
+						setWantNext(true);
+					}}
+					onClose={() => setPanel(null)}
+				/>
+			)}
+			{panel === 'library' && <LibrarySheet store={store} onOpen={openFromLibrary} onClose={() => setPanel(null)} />}
+		</div>
+	);
+}

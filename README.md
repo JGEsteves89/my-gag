@@ -72,3 +72,12 @@ This section has moved here: [https://facebook.github.io/create-react-app/docs/d
 ### `npm run build` fails to minify
 
 This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+
+## 2026 rewrite (T1182)
+
+- Phone-first, TikTok-style view. Data stays on the device (localStorage key `mygag.v2`).
+- Backend: Cloudflare Worker in `worker/` (deploy: `cd worker && npx wrangler deploy`).
+  It gets posts from the 9gag app API (the web feed is behind a bot check now), comments from the comment CDN,
+  and `/dl` sends the MP4 (H.264/AAC) as a download. `worker/old-worker.js` is the 2022 version.
+- Pages (my-gag.pages.dev) builds from `main` on GitHub (`npm run build`, folder `build`).
+- Phone check of the live site: `PW=<path to playwright> node scripts-check.cjs https://my-gag.pages.dev/ screenshots`.
