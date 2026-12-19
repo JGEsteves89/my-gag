@@ -6,10 +6,82 @@ import Comments from './Comments';
 import { BlockSheet, LibrarySheet } from './Sheets';
 import './App.css';
 
-function Media({ post }) {
+const clock = (t) => {
+	t = Math.max(0, Math.floor(t || 0));
+	return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+};
+
+function Media({ post, infoHidden }) {
 	const ref = useRef(null);
+	const bar = useRef(null);
+	const line = useRef(null);
 	const [paused, setPaused] = useState(false);
+	const [drag, setDrag] = useState(null);
 	const v = videoOf(post);
+
+	// Move the progress line smoothly (every frame).
+	useEffect(() => {
+		if (!v) return;
+		let id;
+		const tick = () => {
+			const el = ref.current;
+			if (el && el.duration) {
+				const f = String(el.currentTime / el.duration);
+				if (bar.current) bar.current.style.setProperty('--p', f);
+				if (line.current) line.current.style.setProperty('--p', f);
+			}
+			id = requestAnimationFrame(tick);
+		};
+		id = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(id);
+	}, [v, post.id]);
+
+	// Seek bar: own touch handling, so dragging it never swipes to another post.
+	useEffect(() => {
+		const b = bar.current;
+		if (!b) return;
+		let active = false;
+		const seek = (e) => {
+			const el = ref.current;
+			if (!el || !el.duration) return;
+			const r = b.getBoundingClientRect();
+			const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+			el.currentTime = f * el.duration;
+			b.style.setProperty('--p', String(f));
+			setDrag({ t: f * el.duration, d: el.duration });
+		};
+		const stop = (e) => e.stopPropagation();
+		const down = (e) => {
+			e.stopPropagation();
+			active = true;
+			try {
+				b.setPointerCapture(e.pointerId);
+			} catch (err) {}
+			seek(e);
+		};
+		const move = (e) => {
+			e.stopPropagation();
+			if (active) seek(e);
+		};
+		const up = (e) => {
+			e.stopPropagation();
+			active = false;
+			setDrag(null);
+		};
+		const events = [
+			['pointerdown', down],
+			['pointermove', move],
+			['pointerup', up],
+			['pointercancel', up],
+			['touchstart', stop],
+			['touchmove', stop],
+			['touchend', stop],
+			['mousedown', stop],
+			['click', stop],
+		];
+		events.forEach(([n, f]) => b.addEventListener(n, f));
+		return () => events.forEach(([n, f]) => b.removeEventListener(n, f));
+	}, [infoHidden, post.id, v]);
 
 	useEffect(() => {
 		const el = ref.current;
@@ -34,10 +106,27 @@ function Media({ post }) {
 			}
 		};
 		return (
-			<div className="media" onClick={toggle}>
-				<video ref={ref} src={v.url} poster={thumbOf(post)} playsInline loop preload="auto" />
-				{paused && <span className="bigPlay" aria-hidden="true">▶</span>}
-			</div>
+			<>
+				<div className="media" onClick={toggle}>
+					<video ref={ref} src={v.url} poster={thumbOf(post)} playsInline loop preload="auto" />
+					{paused && <span className="bigPlay" aria-hidden="true">▶</span>}
+				</div>
+				{infoHidden ? (
+					<div className={'seek' + (drag ? ' dragging' : '')} ref={bar} role="slider" aria-label="Video position" aria-valuemin={0} aria-valuemax={100} aria-valuenow={drag ? Math.round((drag.t / drag.d) * 100) : 0}>
+						{drag && (
+							<span className="seekTime">
+								{clock(drag.t)} / {clock(drag.d)}
+							</span>
+						)}
+						<span className="seekTrack">
+							<span className="seekFill" />
+							<span className="seekKnob" />
+						</span>
+					</div>
+				) : (
+					<div className="progressLine" ref={line} aria-hidden="true" />
+				)}
+			</>
 		);
 	}
 	const img = post.images.image700 || post.images.image460 || {};
@@ -282,7 +371,7 @@ export default function App() {
 				)}
 				{post && !hidden && !overLimit && (
 					<div key={post.id} className={'slide ' + dir}>
-						<Media post={post} />
+						<Media post={post} infoHidden={!!store.infoHidden} />
 						{!commentsOpen && (
 							<div className={'overlay' + (store.infoHidden ? ' infoOff' : '')}>
 								<div
