@@ -284,8 +284,15 @@ export default function App() {
 					<div key={post.id} className={'slide ' + dir}>
 						<Media post={post} />
 						{!commentsOpen && (
-							<div className="overlay">
-								<div className="meta">
+							<div className={'overlay' + (store.infoHidden ? ' infoOff' : '')}>
+								<div
+									className="meta"
+									role="button"
+									tabIndex={store.infoHidden ? -1 : 0}
+									aria-label="Hide post info"
+									aria-hidden={!!store.infoHidden}
+									onClick={() => update((s) => (s.infoHidden = true))}
+									onKeyDown={(e) => e.key === 'Enter' && update((s) => (s.infoHidden = true))}>
 									<div className="who">
 										@{posterOf(post) || '9gag'} · {ago(post.creationTs)}
 										{blocked && <span className="tagBlocked"> · blocked: {blocked}</span>}
@@ -298,6 +305,11 @@ export default function App() {
 									</div>
 									<div className="stats">▲ {short(post.upVoteCount)} points</div>
 								</div>
+								{store.infoHidden && (
+									<button className="infoPill" onClick={() => update((s) => (s.infoHidden = false))} aria-label="Show post info">
+										︿ info
+									</button>
+								)}
 								<div className="rail">
 									<button className={'act' + (store.liked[post.id] ? ' on like' : '')} onClick={() => toggle('liked')} aria-pressed={!!store.liked[post.id]}>
 										<span>♥&#xFE0E;</span>
