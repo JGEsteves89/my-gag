@@ -81,7 +81,7 @@ export function BlockSheet({ post, rules, setRules, onBlocked, onClose }) {
 					</div>
 				</div>
 			)}
-			<p className="muted small">Blocked posts are skipped. They do not count for the daily limit.</p>
+			<p className="muted small">Blocked posts are skipped. They do not count for the limit (100 per 3 hours).</p>
 			{GROUPS.map(([kind, label, hint]) => (
 				<RuleGroup key={kind} kind={kind} label={label} hint={hint} rules={rules} setRules={setRules} />
 			))}

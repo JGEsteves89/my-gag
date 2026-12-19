@@ -62,7 +62,7 @@ const log = (...a) => console.log(...a);
   const dl = await p.evaluate(() => [...document.querySelectorAll('a.act')].map(a => a.href)[0] || null);
   log('11 download link on current post:', dl || 'none (photo post)');
   // daily limit: set count to 100 and reload
-  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('mygag.v2')); s.daily.count = 100; localStorage.setItem('mygag.v2', JSON.stringify(s)); });
+  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('mygag.v2')); s.views = Array(100).fill(Date.now() - 60000); localStorage.setItem('mygag.v2', JSON.stringify(s)); });
   await p.reload(); await p.waitForSelector('.limit, .overlay .title', { timeout: 45000 }); await p.waitForTimeout(1500);
   log('12 at 100/100:', (await p.textContent('.limit h2').catch(() => 'NO LIMIT SCREEN')).trim(), '| counter', await p.textContent('.counter'));
   await p.screenshot({ path: out + '/5-daily-limit.png' });

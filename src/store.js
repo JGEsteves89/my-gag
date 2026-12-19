@@ -3,7 +3,9 @@ import { posterOf } from './api';
 
 // Everything is kept on this device (localStorage).
 const KEY = 'mygag.v2';
-export const DAILY_LIMIT = 100;
+export const LIMIT = 100; // new posts...
+export const WINDOW_MS = 3 * 60 * 60 * 1000; // ...per 3 hours (rolling)
+export const recentViews = (store) => store.views.filter((t) => t > Date.now() - WINDOW_MS);
 
 export const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
 
@@ -18,7 +20,8 @@ function load() {
 	s.liked = s.liked || {}; // id -> { ts, post }
 	s.saved = s.saved || {}; // id -> { ts, post }
 	s.rules = { posters: [], tags: [], title: [], comments: [], ...(s.rules || {}) };
-	s.daily = s.daily && s.daily.date === today() ? s.daily : { date: today(), count: 0 };
+	s.views = (s.views || []).filter((t) => t > Date.now() - WINDOW_MS); // times of new posts seen
+	delete s.daily;
 	delete s.muted;
 	// The old version kept a list of seen ids under "seen".
 	try {
@@ -44,8 +47,7 @@ export function useStore() {
 	}, [store]);
 	const update = useCallback((fn) => {
 		setStore((prev) => {
-			const next = { ...prev, seen: { ...prev.seen }, liked: { ...prev.liked }, saved: { ...prev.saved }, rules: { ...prev.rules }, daily: { ...prev.daily } };
-			if (next.daily.date !== today()) next.daily = { date: today(), count: 0 };
+			const next = { ...prev, seen: { ...prev.seen }, liked: { ...prev.liked }, saved: { ...prev.saved }, rules: { ...prev.rules }, views: (prev.views || []).filter((t) => t > Date.now() - WINDOW_MS) };
 			fn(next);
 			return next;
 		});

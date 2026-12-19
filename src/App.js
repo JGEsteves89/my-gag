@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSwipeable } from 'react-swipeable';
 import { fetchPosts, videoOf, downloadUrl, thumbOf, posterOf } from './api';
-import { useStore, blockReason, slim, when, ago, short, DAILY_LIMIT } from './store';
+import { useStore, blockReason, slim, when, ago, short, LIMIT, WINDOW_MS, recentViews } from './store';
 import Comments from './Comments';
 import { BlockSheet, LibrarySheet } from './Sheets';
 import './App.css';
@@ -254,15 +254,24 @@ export default function App() {
 
 	const blocked = post ? reason(post) : null;
 	const hidden = blocked && !showAnyway[post.id];
-	const overLimit = post && !(post.id in store.seen) && !blocked && store.daily.count >= DAILY_LIMIT;
+	const recent = recentViews(store);
+	const full = recent.length >= LIMIT;
+	const freeAt = full ? recent[recent.length - LIMIT] + WINDOW_MS : null;
+	const [, setTick] = useState(0);
+	useEffect(() => {
+		if (!freeAt) return;
+		const t = setTimeout(() => setTick((n) => n + 1), Math.max(1000, freeAt - Date.now() + 500));
+		return () => clearTimeout(t);
+	}, [freeAt]);
+	const overLimit = post && !(post.id in store.seen) && !blocked && full;
 
-	// Mark as seen (and count for today) once it is really shown.
+	// Mark as seen (and count for the 3-hour limit) once it is really shown.
 	useEffect(() => {
 		if (!post || hidden || overLimit || post.id in store.seen) return;
 		update((s) => {
 			if (post.id in s.seen) return;
 			s.seen[post.id] = Date.now();
-			if (!blockReason(post, s.rules)) s.daily.count += 1;
+			if (!blockReason(post, s.rules)) s.views.push(Date.now());
 		});
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [post && post.id, hidden, overLimit]);
@@ -329,8 +338,8 @@ export default function App() {
 			<header className="top">
 				<Timeline posts={posts} index={index} status={status} onPick={pick} />
 				<div className="topRight">
-					<span className={'counter' + (store.daily.count >= DAILY_LIMIT ? ' full' : '')} title="New posts today">
-						{store.daily.count}/{DAILY_LIMIT}
+					<span className={'counter' + (full ? ' full' : '')} title={`New posts in the last 3 hours (limit ${LIMIT})`}>
+						{recent.length}/{LIMIT} · 3h
 					</span>
 					<button className="iconBtn" onClick={() => setPanel('library')} aria-label="Saved and liked posts">
 						🔖
@@ -350,8 +359,8 @@ export default function App() {
 				{post && overLimit && (
 					<div className="center limit">
 						<div className="big">🌙</div>
-						<h2>That's {DAILY_LIMIT} posts for today</h2>
-						<p>Come back tomorrow. You can still open posts you already saw.</p>
+						<h2>That's {LIMIT} posts in 3 hours</h2>
+						<p>Next new post at {freeAt ? new Date(freeAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'soon'}. You can still open posts you already saw.</p>
 						<button className="pill" onClick={() => setPanel('library')}>My saved posts</button>
 					</div>
 				)}
