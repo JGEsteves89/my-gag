@@ -312,7 +312,7 @@ export default function App() {
 	}, [posts, index, store.rules, goTo]);
 
 	const blocked = post ? reason(post) : null;
-	const hidden = blocked && !showAnyway[post.id];
+	const hidden = false; // a blocked post that is selected shows right away (no extra step)
 	const recent = recentViews(store);
 	const full = recent.length >= LIMIT;
 	const freeAt = full ? recent[recent.length - LIMIT] + WINDOW_MS : null;
