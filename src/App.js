@@ -11,24 +11,26 @@ const clock = (t) => {
 	return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 };
 
-function Media({ post, infoHidden }) {
+// The sound choice is kept between posts (phones only allow sound after a tap).
+let soundOn = false;
+
+function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 	const ref = useRef(null);
 	const bar = useRef(null);
-	const line = useRef(null);
 	const [paused, setPaused] = useState(false);
+	const [muted, setMuted] = useState(true);
 	const [drag, setDrag] = useState(null);
+	const idle = useRef(null);
 	const v = videoOf(post);
 
-	// Move the progress line smoothly (every frame).
+	// Move the progress bar smoothly (every frame).
 	useEffect(() => {
 		if (!v) return;
 		let id;
 		const tick = () => {
 			const el = ref.current;
-			if (el && el.duration) {
-				const f = String(el.currentTime / el.duration);
-				if (bar.current) bar.current.style.setProperty('--p', f);
-				if (line.current) line.current.style.setProperty('--p', f);
+			if (el && el.duration && bar.current && !bar.current.dataset.scrub) {
+				bar.current.style.setProperty('--p', String(el.currentTime / el.duration));
 			}
 			id = requestAnimationFrame(tick);
 		};
@@ -36,11 +38,21 @@ function Media({ post, infoHidden }) {
 		return () => cancelAnimationFrame(id);
 	}, [v, post.id]);
 
-	// Seek bar: own touch handling, so dragging it never swipes to another post.
+	// Leaving this post always leaves seek mode.
+	useEffect(
+		() => () => {
+			clearTimeout(idle.current);
+			setSeeking(false);
+		},
+		[setSeeking]
+	);
+
+	// Progress bar: tapping it starts seek mode. Own touch handling, so dragging never swipes to another post.
 	useEffect(() => {
 		const b = bar.current;
 		if (!b) return;
 		let active = false;
+		let wasPlaying = false;
 		const seek = (e) => {
 			const el = ref.current;
 			if (!el || !el.duration) return;
@@ -53,7 +65,13 @@ function Media({ post, infoHidden }) {
 		const stop = (e) => e.stopPropagation();
 		const down = (e) => {
 			e.stopPropagation();
+			clearTimeout(idle.current);
 			active = true;
+			b.dataset.scrub = '1';
+			setSeeking(true);
+			const el = ref.current;
+			wasPlaying = !!el && !el.paused;
+			if (wasPlaying) el.pause();
 			try {
 				b.setPointerCapture(e.pointerId);
 			} catch (err) {}
@@ -65,8 +83,16 @@ function Media({ post, infoHidden }) {
 		};
 		const up = (e) => {
 			e.stopPropagation();
+			if (!active) return;
 			active = false;
-			setDrag(null);
+			delete b.dataset.scrub;
+			const el = ref.current;
+			if (wasPlaying && el) el.play().catch(() => {});
+			// Seek mode stays a little, so it can be adjusted again; a tap outside closes it.
+			idle.current = setTimeout(() => {
+				setSeeking(false);
+				setDrag(null);
+			}, 3500);
 		};
 		const events = [
 			['pointerdown', down],
@@ -81,22 +107,38 @@ function Media({ post, infoHidden }) {
 		];
 		events.forEach(([n, f]) => b.addEventListener(n, f));
 		return () => events.forEach(([n, f]) => b.removeEventListener(n, f));
-	}, [infoHidden, post.id, v]);
+	}, [post.id, v, setSeeking]);
 
+	// Every video starts by itself. Phones only allow that without sound, until the first tap on the page.
 	useEffect(() => {
 		const el = ref.current;
 		if (!el) return;
-		el.muted = false;
+		const onVol = () => setMuted(el.muted);
+		el.addEventListener('volumechange', onVol);
+		el.muted = !soundOn;
+		setMuted(el.muted);
 		setPaused(false);
 		const p = el.play();
-		// If the phone blocks playing with sound, wait for the first tap (it starts with sound).
-		if (p && p.catch) p.catch(() => setPaused(true));
+		if (p && p.catch) {
+			p.catch(() => {
+				el.muted = true;
+				el.play().catch(() => setPaused(true));
+			});
+		}
+		return () => el.removeEventListener('volumechange', onVol);
 	}, [post.id]);
+
+	const unmute = () => {
+		const el = ref.current;
+		if (!el) return;
+		soundOn = true;
+		el.muted = false;
+		if (el.paused) el.play().catch(() => {});
+	};
 
 	if (v) {
 		const toggle = () => {
 			const el = ref.current;
-			el.muted = false;
 			if (el.paused) {
 				el.play().catch(() => setPaused(true));
 				setPaused(false);
@@ -105,34 +147,47 @@ function Media({ post, infoHidden }) {
 				setPaused(true);
 			}
 		};
+		// Middle of the video = play / pause. A bit lower (bottom part) = hide / show the info.
+		const tap = (e) => {
+			const r = e.currentTarget.getBoundingClientRect();
+			if (zones && (e.clientY - r.top) / r.height > 0.7) onToggleInfo();
+			else toggle();
+		};
 		return (
 			<>
-				<div className="media" onClick={toggle}>
-					<video ref={ref} src={v.url} poster={thumbOf(post)} playsInline loop preload="auto" />
+				<div className="media" onClick={tap}>
+					<video ref={ref} src={v.url} poster={thumbOf(post)} playsInline muted autoPlay loop preload="auto" />
 					{paused && <span className="bigPlay" aria-hidden="true">▶</span>}
 				</div>
-				{infoHidden ? (
-					<div className={'seek' + (drag ? ' dragging' : '')} ref={bar} role="slider" aria-label="Video position" aria-valuemin={0} aria-valuemax={100} aria-valuenow={drag ? Math.round((drag.t / drag.d) * 100) : 0}>
-						{drag && (
-							<span className="seekTime">
-								{clock(drag.t)} / {clock(drag.d)}
-							</span>
-						)}
-						<span className="seekTrack">
-							<span className="seekFill" />
-							<span className="seekKnob" />
-						</span>
-					</div>
-				) : (
-					<div className="progressLine" ref={line} aria-hidden="true" />
+				{muted && !paused && !seeking && (
+					<button className="soundPill" onClick={unmute} aria-label="Turn sound on">
+						🔇 Sound
+					</button>
 				)}
+				{seeking && <div className="seekBackdrop" onClick={() => setSeeking(false)} onTouchStart={(e) => e.stopPropagation()} onTouchMove={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()} />}
+				<div className={'seek' + (seeking ? ' big' : '') + (drag && seeking ? ' dragging' : '')} ref={bar} role="slider" aria-label="Video position" aria-valuemin={0} aria-valuemax={100} aria-valuenow={drag ? Math.round((drag.t / drag.d) * 100) : 0}>
+					{seeking && (
+						<span className="seekTime">
+							{drag ? clock(drag.t) + ' / ' + clock(drag.d) : 'Drag to move in the video'}
+						</span>
+					)}
+					<span className="seekTrack">
+						<span className="seekFill" />
+						<span className="seekKnob" />
+					</span>
+				</div>
 			</>
 		);
 	}
 	const img = post.images.image700 || post.images.image460 || {};
 	const tall = img.height / img.width > 1.6;
 	return (
-		<div className={'media' + (tall ? ' tall' : '')}>
+		<div
+			className={'media' + (tall ? ' tall' : '')}
+			onClick={(e) => {
+				const r = e.currentTarget.getBoundingClientRect();
+				if (zones && (e.clientY - r.top) / r.height > 0.7) onToggleInfo();
+			}}>
 			<img src={img.webpUrl || img.url} alt={post.title} />
 		</div>
 	);
@@ -174,7 +229,9 @@ export default function App() {
 	const [panel, setPanel] = useState(null); // 'comments' | 'block' | 'library'
 	const [info, setInfo] = useState(null);
 	const [showAnyway, setShowAnyway] = useState({});
+	const [seeking, setSeeking] = useState(false);
 	const emptyPages = useRef(0);
+	const sessionSeen = useRef(new Set()); // posts shown since the app was opened
 
 	const post = posts[index];
 	const reason = (p) => blockReason(p, store.rules);
@@ -185,6 +242,8 @@ export default function App() {
 		blocked: !!reason(p),
 	});
 	const fresh = (p) => !(p.id in store.seen) && !reason(p);
+	// Going forward: new posts, and posts already shown in this session (so back, then forward, returns to where I was).
+	const forward = (p) => !reason(p) && (!(p.id in store.seen) || sessionSeen.current.has(p.id));
 
 	const loadMore = useCallback(async () => {
 		if (loading || cursor === null) return;
@@ -219,7 +278,7 @@ export default function App() {
 	}, []);
 
 	const goNext = useCallback(() => {
-		const j = posts.findIndex((p, i) => i > index && fresh(p));
+		const j = posts.findIndex((p, i) => i > index && forward(p));
 		if (j >= 0) {
 			emptyPages.current = 0;
 			goTo(j, 'next');
@@ -267,6 +326,7 @@ export default function App() {
 
 	// Mark as seen (and count for the 3-hour limit) once it is really shown.
 	useEffect(() => {
+		if (post && !hidden && !overLimit) sessionSeen.current.add(post.id);
 		if (!post || hidden || overLimit || post.id in store.seen) return;
 		update((s) => {
 			if (post.id in s.seen) return;
@@ -334,7 +394,7 @@ export default function App() {
 	const commentsOpen = panel === 'comments' && post && !hidden && !overLimit;
 
 	return (
-		<div className={'app' + (commentsOpen ? ' split' : '')}>
+		<div className={'app' + (commentsOpen ? ' split' : '') + (seeking ? ' seeking' : '')}>
 			<header className="top">
 				<Timeline posts={posts} index={index} status={status} onPick={pick} />
 				<div className="topRight">
@@ -380,7 +440,7 @@ export default function App() {
 				)}
 				{post && !hidden && !overLimit && (
 					<div key={post.id} className={'slide ' + dir}>
-						<Media post={post} infoHidden={!!store.infoHidden} />
+						<Media post={post} onToggleInfo={() => update((s) => (s.infoHidden = !s.infoHidden))} zones={!commentsOpen} seeking={seeking} setSeeking={setSeeking} />
 						{!commentsOpen && (
 							<div className={'overlay' + (store.infoHidden ? ' infoOff' : '')}>
 								<div

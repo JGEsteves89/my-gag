@@ -260,7 +260,7 @@ input:focus-visible {
 	left: 0;
 	right: 0;
 	bottom: 0;
-	padding: 60px 8px calc(44px + env(safe-area-inset-bottom)) 14px;
+	padding: 60px 8px calc(54px + env(safe-area-inset-bottom)) 14px;
 	display: flex;
 	align-items: flex-end;
 	gap: 8px;
@@ -356,7 +356,7 @@ input:focus-visible {
 .swipeHint {
 	position: absolute;
 	left: 50%;
-	bottom: env(safe-area-inset-bottom);
+	bottom: calc(24px + env(safe-area-inset-bottom));
 	transform: translateX(-50%);
 	min-height: 40px;
 	border: 0;
@@ -482,6 +482,9 @@ input:focus-visible {
 	from {
 		transform: translateY(100%);
 	}
+}
+.cTop {
+	touch-action: none;
 }
 .cTop,
 .sheetTop {
@@ -761,80 +764,103 @@ input:focus-visible {
 	animation: fadeIn 0.25s ease;
 }
 
-/* Video progress: thin line (info shown) or seek bar (info hidden) */
-.progressLine {
+/* Video progress bar: thin line normally; big bar in seek mode */
+.seek {
 	position: absolute;
 	left: 0;
 	right: 0;
 	bottom: env(safe-area-inset-bottom);
-	height: 2px;
-	background: rgba(255, 255, 255, 0.2);
-	pointer-events: none;
-	z-index: 3;
-}
-.progressLine::after {
-	content: '';
-	position: absolute;
-	inset: 0 auto 0 0;
-	width: calc(var(--p, 0) * 100%);
-	background: rgba(255, 255, 255, 0.85);
-}
-.seek {
-	position: absolute;
-	left: 14px;
-	right: 72px;
-	bottom: calc(42px + env(safe-area-inset-bottom));
-	height: 48px;
+	height: 30px;
 	display: flex;
-	align-items: center;
+	align-items: flex-end;
 	touch-action: none;
 	cursor: pointer;
-	z-index: 4;
-	animation: fadeIn 0.25s ease;
+	z-index: 6;
 }
 .seekTrack {
 	position: relative;
 	flex: 1;
-	height: 4px;
-	border-radius: 2px;
-	background: rgba(255, 255, 255, 0.3);
-	transition: height 0.15s;
-}
-.seek.dragging .seekTrack {
-	height: 8px;
+	height: 3px;
+	background: rgba(255, 255, 255, 0.25);
 }
 .seekFill {
 	position: absolute;
 	inset: 0 auto 0 0;
 	width: calc(var(--p, 0) * 100%);
-	border-radius: inherit;
-	background: #fff;
+	background: rgba(255, 255, 255, 0.9);
 }
 .seekKnob {
+	display: none;
+}
+.seek.big {
+	left: 20px;
+	right: 20px;
+	bottom: 24%;
+	height: 90px;
+	align-items: center;
+	z-index: 12;
+	animation: fadeIn 0.2s ease;
+}
+.seek.big .seekTrack {
+	height: 14px;
+	border-radius: 7px;
+	background: rgba(255, 255, 255, 0.35);
+}
+.seek.big .seekFill {
+	border-radius: 7px;
+}
+.seek.big .seekKnob {
+	display: block;
 	position: absolute;
 	top: 50%;
 	left: calc(var(--p, 0) * 100%);
-	width: 16px;
-	height: 16px;
-	margin: -8px 0 0 -8px;
+	width: 34px;
+	height: 34px;
+	margin: -17px 0 0 -17px;
 	border-radius: 50%;
 	background: #fff;
-	box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
-	transition: transform 0.15s;
+	box-shadow: 0 0 8px rgba(0, 0, 0, 0.7);
 }
-.seek.dragging .seekKnob {
-	transform: scale(1.4);
+.seek.big.dragging .seekKnob {
+	transform: scale(1.25);
+}
+.seekBackdrop {
+	position: absolute;
+	inset: 0;
+	z-index: 11;
+	background: rgba(0, 0, 0, 0.35);
 }
 .seekTime {
 	position: absolute;
 	left: 50%;
-	bottom: 52px;
+	bottom: 70px;
 	transform: translateX(-50%);
-	padding: 4px 10px;
-	border-radius: 8px;
+	padding: 6px 14px;
+	border-radius: 10px;
 	background: rgba(0, 0, 0, 0.7);
-	font-size: 16px;
+	font-size: 22px;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+}
+.seeking .top,
+.seeking .overlay,
+.seeking .swipeHint,
+.seeking .navBtn,
+.seeking .infoPill,
+.seeking .toast {
+	visibility: hidden;
+}
+.soundPill {
+	position: absolute;
+	top: calc(64px + env(safe-area-inset-top));
+	right: 10px;
+	z-index: 7;
+	min-height: 34px;
+	padding: 0 12px;
+	border: 1px solid rgba(255, 255, 255, 0.25);
+	border-radius: 999px;
+	background: rgba(0, 0, 0, 0.5);
+	font-size: 13px;
+	font-weight: 600;
 }

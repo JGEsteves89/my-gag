@@ -83,6 +83,29 @@ export default function Comments({ post, onClose }) {
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const end = useRef(null);
+	const [dy, setDy] = useState(0);
+	const [dragging, setDragging] = useState(false);
+	const start = useRef(null);
+
+	// Drag the top bar (handle) down to close the panel.
+	const onDown = (e) => {
+		if (e.target.closest('button')) return;
+		start.current = e.clientY;
+		setDragging(true);
+		try {
+			e.currentTarget.setPointerCapture(e.pointerId);
+		} catch (err) {}
+	};
+	const onMove = (e) => {
+		if (start.current !== null) setDy(Math.max(0, e.clientY - start.current));
+	};
+	const onUp = () => {
+		if (start.current === null) return;
+		start.current = null;
+		setDragging(false);
+		if (dy > 70) onClose();
+		else setDy(0);
+	};
 
 	async function loadMore() {
 		if (!next || busy) return;
@@ -113,8 +136,8 @@ export default function Comments({ post, onClose }) {
 	});
 
 	return (
-		<section className="comments" aria-label="Comments">
-			<header className="cTop">
+		<section className="comments" aria-label="Comments" style={dy ? { transform: `translateY(${dy}px)`, transition: dragging ? 'none' : undefined } : undefined}>
+			<header className="cTop" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
 				<span className="grab" aria-hidden="true" />
 				<b>{short(first.total || post.commentsCount || list.length)} comments</b>
 				<button className="iconBtn" onClick={onClose} aria-label="Close comments">
