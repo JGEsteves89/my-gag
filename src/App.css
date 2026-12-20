@@ -851,16 +851,3 @@ input:focus-visible {
 .seeking .toast {
 	visibility: hidden;
 }
-.soundPill {
-	position: absolute;
-	top: calc(64px + env(safe-area-inset-top));
-	right: 10px;
-	z-index: 7;
-	min-height: 34px;
-	padding: 0 12px;
-	border: 1px solid rgba(255, 255, 255, 0.25);
-	border-radius: 999px;
-	background: rgba(0, 0, 0, 0.5);
-	font-size: 13px;
-	font-weight: 600;
-}

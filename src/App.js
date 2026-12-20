@@ -11,14 +11,44 @@ const clock = (t) => {
 	return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 };
 
-// The sound choice is kept between posts (phones only allow sound after a tap).
+// One shared video element is reused for every post. On a phone, once a tap has let it play with sound,
+// every next video can start with sound by itself. No mute button: the phone volume is the control.
 let soundOn = false;
+let justUnlocked = false;
+let userPaused = false;
+let shared = null;
+const sharedVideo = () => {
+	if (!shared) {
+		shared = document.createElement('video');
+		shared.playsInline = true;
+		shared.setAttribute('playsinline', '');
+		shared.setAttribute('webkit-playsinline', '');
+		shared.loop = true;
+		shared.preload = 'auto';
+		shared.muted = true;
+	}
+	return shared;
+};
+// The first touch anywhere in the app turns the sound on for the whole session.
+const unlockSound = () => {
+	if (soundOn) return;
+	soundOn = true;
+	justUnlocked = true;
+	setTimeout(() => (justUnlocked = false), 500);
+	if (shared && shared.src) {
+		shared.muted = false;
+		if (shared.paused && !userPaused) shared.play().catch(() => {});
+	}
+};
+if (typeof window !== 'undefined') {
+	['touchend', 'pointerup', 'click', 'keydown'].forEach((n) => window.addEventListener(n, unlockSound, true));
+}
 
 function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 	const ref = useRef(null);
 	const bar = useRef(null);
 	const [paused, setPaused] = useState(false);
-	const [muted, setMuted] = useState(true);
+	const host = useRef(null);
 	const [drag, setDrag] = useState(null);
 	const idle = useRef(null);
 	const v = videoOf(post);
@@ -109,46 +139,48 @@ function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 		return () => events.forEach(([n, f]) => b.removeEventListener(n, f));
 	}, [post.id, v, setSeeking]);
 
-	// Every video starts by itself. Phones only allow that without sound, until the first tap on the page.
+	// Every video starts by itself, with sound once the first tap has happened.
 	useEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		const onVol = () => setMuted(el.muted);
-		el.addEventListener('volumechange', onVol);
+		if (!v || !host.current) return;
+		const el = sharedVideo();
+		ref.current = el;
+		host.current.appendChild(el);
+		userPaused = false;
 		el.muted = !soundOn;
-		setMuted(el.muted);
+		el.poster = thumbOf(post) || '';
+		el.src = v.url;
 		setPaused(false);
 		const p = el.play();
 		if (p && p.catch) {
 			p.catch(() => {
+				// Sound refused: start without sound; the first touch turns it on (see unlockSound).
 				el.muted = true;
 				el.play().catch(() => setPaused(true));
 			});
 		}
-		return () => el.removeEventListener('volumechange', onVol);
+		return () => {
+			el.pause();
+			if (el.parentNode) el.parentNode.removeChild(el);
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [post.id]);
-
-	const unmute = () => {
-		const el = ref.current;
-		if (!el) return;
-		soundOn = true;
-		el.muted = false;
-		if (el.paused) el.play().catch(() => {});
-	};
 
 	if (v) {
 		const toggle = () => {
 			const el = ref.current;
 			if (el.paused) {
+				userPaused = false;
 				el.play().catch(() => setPaused(true));
 				setPaused(false);
 			} else {
+				userPaused = true;
 				el.pause();
 				setPaused(true);
 			}
 		};
 		// Middle of the video = play / pause. A bit lower (bottom part) = hide / show the info.
 		const tap = (e) => {
+			if (justUnlocked) return; // the very first tap only turns the sound on
 			const r = e.currentTarget.getBoundingClientRect();
 			if (zones && (e.clientY - r.top) / r.height > 0.7) onToggleInfo();
 			else toggle();
@@ -156,14 +188,9 @@ function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 		return (
 			<>
 				<div className="media" onClick={tap}>
-					<video ref={ref} src={v.url} poster={thumbOf(post)} playsInline muted autoPlay loop preload="auto" />
+					<div ref={host} style={{ display: 'contents' }} />
 					{paused && <span className="bigPlay" aria-hidden="true">▶</span>}
 				</div>
-				{muted && !paused && !seeking && (
-					<button className="soundPill" onClick={unmute} aria-label="Turn sound on">
-						🔇 Sound
-					</button>
-				)}
 				{seeking && <div className="seekBackdrop" onClick={() => setSeeking(false)} onTouchStart={(e) => e.stopPropagation()} onTouchMove={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()} />}
 				<div className={'seek' + (seeking ? ' big' : '') + (drag && seeking ? ' dragging' : '')} ref={bar} role="slider" aria-label="Video position" aria-valuemin={0} aria-valuemax={100} aria-valuenow={drag ? Math.round((drag.t / drag.d) * 100) : 0}>
 					{seeking && (
