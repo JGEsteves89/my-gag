@@ -180,10 +180,9 @@ function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 		};
 		// Middle of the video = play / pause. A bit lower (bottom part) = hide / show the info.
 		const tap = (e) => {
-			if (justUnlocked) return; // the very first tap only turns the sound on
 			const r = e.currentTarget.getBoundingClientRect();
-			if (zones && (e.clientY - r.top) / r.height > 0.7) onToggleInfo();
-			else toggle();
+			if (zones && (e.clientY - r.top) / r.height > 0.65) onToggleInfo();
+			else if (!justUnlocked) toggle(); // the very first tap in the middle only turns the sound on
 		};
 		return (
 			<>
@@ -213,7 +212,7 @@ function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 			className={'media' + (tall ? ' tall' : '')}
 			onClick={(e) => {
 				const r = e.currentTarget.getBoundingClientRect();
-				if (zones && (e.clientY - r.top) / r.height > 0.7) onToggleInfo();
+				if (zones && (e.clientY - r.top) / r.height > 0.65) onToggleInfo();
 			}}>
 			<img src={img.webpUrl || img.url} alt={post.title} />
 		</div>
@@ -476,7 +475,7 @@ export default function App() {
 									tabIndex={store.infoHidden ? -1 : 0}
 									aria-label="Hide post info"
 									aria-hidden={!!store.infoHidden}
-									onClick={() => update((s) => (s.infoHidden = true))}
+									onClick={() => update((s) => (s.infoHidden = !s.infoHidden))}
 									onKeyDown={(e) => e.key === 'Enter' && update((s) => (s.infoHidden = true))}>
 									<div className="who">
 										@{posterOf(post) || '9gag'} · {ago(post.creationTs)}
