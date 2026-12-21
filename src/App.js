@@ -31,12 +31,15 @@ const sharedVideo = () => {
 };
 // The first touch anywhere in the app turns the sound on for the whole session.
 const unlockSound = () => {
-	if (soundOn) return;
-	soundOn = true;
-	justUnlocked = true;
-	setTimeout(() => (justUnlocked = false), 500);
+	if (!soundOn) {
+		soundOn = true;
+		justUnlocked = true;
+		setTimeout(() => (justUnlocked = false), 500);
+	}
+	// Every touch also fixes a video that had to start without sound (the phone refused sound with no tap).
 	if (shared && shared.src) {
-		shared.muted = false;
+		if (shared.muted) shared.muted = false;
+		shared.volume = 1;
 		if (shared.paused && !userPaused) shared.play().catch(() => {});
 	}
 };
