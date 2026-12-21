@@ -37,7 +37,7 @@ const unlockSound = () => {
 		setTimeout(() => (justUnlocked = false), 500);
 	}
 	// Every touch also fixes a video that had to start without sound (the phone refused sound with no tap).
-	if (shared && shared.src) {
+	if (shared && shared.src && shared.isConnected) {
 		if (shared.muted) shared.muted = false;
 		shared.volume = 1;
 		if (shared.paused && !userPaused) shared.play().catch(() => {});
@@ -149,6 +149,7 @@ function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 		ref.current = el;
 		host.current.appendChild(el);
 		userPaused = false;
+		let alive = true; // this post is still the one on screen
 		el.muted = !soundOn;
 		el.poster = thumbOf(post) || '';
 		el.src = v.url;
@@ -156,13 +157,19 @@ function Media({ post, onToggleInfo, zones, seeking, setSeeking }) {
 		const p = el.play();
 		if (p && p.catch) {
 			p.catch(() => {
+				if (!alive) return;
 				// Sound refused: start without sound; the first touch turns it on (see unlockSound).
 				el.muted = true;
-				el.play().catch(() => setPaused(true));
+				el.play().catch(() => alive && setPaused(true));
 			});
 		}
 		return () => {
+			// Leaving the screen: stop it, silence it and empty it, so nothing can play from another post.
+			alive = false;
 			el.pause();
+			el.muted = true;
+			el.removeAttribute('src');
+			el.load();
 			if (el.parentNode) el.parentNode.removeChild(el);
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
